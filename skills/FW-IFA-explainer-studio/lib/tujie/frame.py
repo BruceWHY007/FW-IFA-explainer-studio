@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """全片骨架：图解段背景、母题纹样、底座（章节进度条＋补充信息卡＋署名牌）、字幕层、音效、index.html。
 五套风格共用这一份结构，只换 CSS。"""
-import json, os
+import json, math, os
 from .core import W, H, HOST_H, CAP_Y, ZOOM, esc, fit_fs, icon, stamp_ids, drift, BG_END, BLEED_W, BLEED_X, SAFE_TEXT, stage_x, stage_y, STAGE_K
 
 STYLE_SFX_VOL = {"soft": 0.55, "snap": 0.5, "swoosh": 0.45, "whoosh": 0.45, "impact": 0.5, "click": 0.5}
@@ -33,17 +33,28 @@ def graphic_bg(film, seg, photo=None, dim=None, pattern=None):
     body = '<div class="bgbase" data-layout-ignore></div>'
     script = ""
     photo = photo or seg.bg
+    # bg_soft（段落 data 或 plan 顶层写 true）：底图虚化、从上往下渐变透明，透出本风格的底色，纯色背景不再发「平」
+    soft = seg.data.get("bg_soft", film.plan.get("bg_soft", False)) if photo else False
     if photo:
         is_video = film.a(photo).lower().endswith((".mp4", ".mov", ".webm"))
         filt = {"dangan": "grayscale(.35) sepia(.35) brightness(.6)", "kapai": "saturate(.85) brightness(.62)",
                 "cilan": "saturate(.8) brightness(.75)", "qingdan": "saturate(.9) brightness(.6)"}.get(st, "brightness(.7)")
         d0 = {"tanjin": .38, "dangan": .32, "kapai": .4, "cilan": .35, "qingdan": .42}[st] if dim is None else dim
+        mask = ""
+        if soft:
+            blur = 18 if soft is True else float(soft)
+            filt = f"blur({blur:g}px) " + filt.replace("brightness(.75)", "brightness(.9)")
+            d0 = round(d0 * 0.55, 2) if dim is None else dim
+            m = "linear-gradient(180deg,rgba(0,0,0,.95) 0%,rgba(0,0,0,.72) 38%,rgba(0,0,0,.32) 72%,rgba(0,0,0,.12) 100%)"
+            mask = f"-webkit-mask-image:{m};mask-image:{m};"
         if is_video:
-            body += (f'<video id="{seg.id}-bg" class="clip" data-layout-ignore data-start="0" data-duration="{seg.d:.3f}" src="{film.a(photo)}" muted playsinline '
-                     f'style="position:absolute;left:-60px;top:-60px;width:1200px;height:2040px;object-fit:cover;filter:{filt}"></video>')
+            # 视频套一层背景容器：渲染时视频会被换成别的元素，安全区检查靠容器把整块当背景
+            body += (f'<div class="ab" data-layout-ignore style="left:0;top:0;width:1080px;height:1920px;overflow:hidden">'
+                     f'<video id="{seg.id}-bg" class="clip" data-start="0" data-duration="{seg.d:.3f}" src="{film.a(photo)}" muted playsinline '
+                     f'style="position:absolute;left:-60px;top:-60px;width:1200px;height:2040px;object-fit:cover;filter:{filt};{mask}"></video></div>')
         else:
             body += (f'<div id="{seg.id}-bg" class="ab" data-layout-ignore style="left:-60px;top:-60px;width:1200px;height:2040px;'
-                     f'background:url(\'{film.a(photo)}\') center/cover;filter:{filt}"></div>')
+                     f'background:url(\'{film.a(photo)}\') center/cover;filter:{filt};{mask}"></div>')
         body += f'<div class="ab" data-layout-ignore style="inset:0;background:rgba(0,0,0,{d0})"></div>'
         script += drift(f"#{seg.id}-bg", seg.d)
     if pattern is None:
@@ -255,12 +266,18 @@ def index(film, hosts_order):
         if not key or not film.has(key) or t < 0 or t > film.dur - 0.3:
             continue
         v = vol * base_v / SFX_FILES.get(kind, ("", 0.2))[1] if vol is not None else base_v
+        v = round(v * float(p.get("sfx_gain", 1.0)), 3)   # plan 顶层 sfx_gain：整片音效统一调轻／调重（0.6 ≈ −4.4 dB）
         tags += (f'<audio id="sfx{k}" class="clip" data-start="{t:.3f}" data-duration="1.8" data-track-index="{30 + k % 4}" '
                  f'data-volume="{v}" src="{film.a(key)}"></audio>\n')
     hosts = ""
     for cid, s0, s1, tr, z, kind in hosts_order:
-        hosts += (f'<div id="{cid}" data-composition-id="{cid}" data-composition-src="compositions/{cid}.html" data-start="{s0:.3f}" '
-                  f'data-duration="{s1 - s0:.3f}" data-track-index="{tr}" data-track-kind="{kind}" data-width="1080" data-height="1920" style="z-index:{z}"></div>\n')
+        # 起点、终点都向下取到毫秒：段落边界卡在帧上时（50.1667＝第 1505 帧），四舍五入成 50.167 会晚于那一帧，
+        # 这一帧图解段还没挂上、上一段已经结束，露出底下的人物画面（以前以为是「图解段首帧透明」）。
+        # 终点也不能向上取：多挂的那一帧里段内视频已经结束，会闪一帧深色底。
+        a0 = math.floor(s0 * 1000 + 1e-6) / 1000
+        a1 = math.floor(s1 * 1000 + 1e-6) / 1000
+        hosts += (f'<div id="{cid}" data-composition-id="{cid}" data-composition-src="compositions/{cid}.html" data-start="{a0:.3f}" '
+                  f'data-duration="{a1 - a0:.3f}" data-track-index="{tr}" data-track-kind="{kind}" data-width="1080" data-height="1920" style="z-index:{z}"></div>\n')
     # 跳切推近：只在人物段，按剪辑点交替 1.0 / 1.08
     cuts = p.get("_cuts", [])
     zs = 'tl.set("#hostzoom",{scale:1},0);\n'
@@ -273,6 +290,9 @@ def index(film, hosts_order):
             flip ^= 1
             sc = (ZOOM if flip else 1.0) if s.zoom else 1.0
             zs += f'tl.set("#hostzoom",{{scale:{sc}}},{m:.3f});\n'
+    for s in film.segs:  # 钩子版式的快推：每句一档，0.16 秒推上去
+        for pt, ps in getattr(s, "punch", []) or []:
+            zs += f'tl.to("#hostzoom",{{scale:{ps},duration:0.16,ease:"power3.out"}},{pt:.3f});\n'
     ox, oy = film.zoom_origin()
     voice = (f'<audio id="voice" class="clip" data-start="0" data-duration="{film.aroll_dur}" data-track-index="20" '
              f'data-volume="{p.get("voice_volume", 0.79)}" src="{film.a("voice")}"></audio>' if film.has("voice") else "")

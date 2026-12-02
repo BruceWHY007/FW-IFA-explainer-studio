@@ -348,7 +348,7 @@ def plaque(film, seg):
 
 # ---------------------------------------------------------------- 身前环形关系图
 def ring(film, seg):
-    """data: center: [中文, 英文], tiles: [[中文, 英文]×4], t, tiles_t: [t…]。环放在胸前，字幕挪到头顶。"""
+    """data: center: [中文, 英文], tiles: [[中文, 英文]×4], t, tiles_t: [t…]。环放在胸前，字幕放在环下方（放不下才挪到顶部安全线以内）。"""
     d = seg.data
     c_y, fh = chin(film, seg)
     R = 230
@@ -375,8 +375,105 @@ def ring(film, seg):
         s += film.st.card_in(f"#{seg.id}-t{k}", tk, k, film.rng(seg, k), "up")
         film.sfx_at(seg, tk, "snap")
     s += floaty(f"#{seg.id}-r", seg.d, 6, 4.0, t + 0.7)
-    seg.cap_y_set = 150
+    # 字幕放在环下方；放不下（会越过平台底部安全线 1483）才挪到顶部安全线以内（270 以上会被状态栏挡住）
+    cap = cy + R + 34
+    seg.cap_y_set = cap if cap + 60 <= 1483 else 290   # 字幕一行 60px
     film.zone(seg, "ring", cx - R - 110, cy - R - 30, R * 2 + 220, R * 2 + 60)
+    film.scene(seg.id, body, s)
+
+
+# ---------------------------------------------------------------- 开场钩子
+def hook(film, seg):
+    """开场钩子：把片中最抓人的一句先放到最前面（3–5 秒）。她每说一句，身前立起一行（小标签＋大字，按风格的入场动作），
+    人物画面同时推近一档、闪一下白，像快剪；前一行压暗缩小（not:true 的行在下一行出来时被划掉）；
+    最后一行 big:true 用金属大字＋强调色，可写 q（先出的问句，到 t2 换成答案），配两圈全息环光爆；段尾一道光扫过，转进正片。
+    data: lines: [{tag, zh, t, big, not, q, t2}]（2–3 行），punch: [推近倍数…]（默认 1.05／1.11／1.17）。
+    钩子的字就是原话，plan 的 caption_skip 里跳过这一段的字幕。"""
+    st = film.st
+    d = seg.data
+    lines = d["lines"]
+    n = len(lines)
+    a = st.c["a"]
+    c_y, fh = chin(film, seg)
+    # 钩子的字就是她正在说的话：跟着说话出，最后一行只要求停 0.7 秒（2–3 秒的短钩子按通用的 1.6 秒会把最后一行提前到说之前）
+    times = seg.times(lines, first=0.15, gap=0.45, hold=0.7)
+    gaps = [195 if ln.get("big") else 122 for ln in lines]
+    top = min(max(c_y + 300, 880), 1470 - sum(gaps))   # 字放在胸前下方，不压脸和领口
+    top = max(top, c_y + 90)
+    ys, y = [], top
+    for g_ in gaps:
+        ys.append(y)
+        y += g_
+    a_rgb = st.c.get("argb", "90,140,255")
+    body = (f'<div id="{seg.id}-fl" class="ab" data-layout-ignore style="inset:0;background:#fff;opacity:0"></div>'
+            f'<div id="{seg.id}-sc" class="ab" data-layout-ignore style="left:0;right:0;top:{top - 140:.0f}px;height:{HOST_H - top + 140:.0f}px;'
+            f'background:linear-gradient(180deg,rgba(6,14,36,0),rgba(6,14,36,.62) 34%,rgba(6,14,36,.78))"></div>')
+    s = f'tl.fromTo("#{seg.id}-sc",{{opacity:0}},{{opacity:1,duration:0.3}},{times[0]:.3f});\n'
+    for k, ln in enumerate(lines):
+        big = ln.get("big")
+        fs = min(150 if big else 92, fit_fs(ln.get("q") or ln["zh"], 780 if ln.get("tag") else 960, 150 if big else 92))
+        cls = "T1" if big else "T2"
+        strike = (f'<i id="{seg.id}-x{k}" style="position:absolute;left:-8px;right:-8px;top:50%;height:7px;margin-top:-3px;border-radius:4px;'
+                  f'background:{a};box-shadow:0 0 14px {a};transform:scaleX(0);transform-origin:0 50%"></i>') if ln.get("not") else ""
+        tag = (f'<div id="{seg.id}-g{k}" style="font:400 {44 if big else 36}px/1 SM;padding:12px 18px;border-radius:12px;background:rgba(16,34,84,.78);'
+               f'border:1.5px solid {a};color:#EAF1FF;box-shadow:0 0 18px {a}66;white-space:nowrap">{rich(ln["tag"])}</div>') if ln.get("tag") else ""
+        txt = f'<div id="{seg.id}-t{k}" class="{cls}" style="position:relative;font-size:{fs}px;line-height:1.05;white-space:nowrap">{rich(ln["zh"])}{strike}</div>'
+        if ln.get("q"):  # 先出问句，到 t2 换成答案
+            txt = (f'<div style="position:relative">'
+                   f'<div id="{seg.id}-q{k}" class="{cls}" style="font-size:{fs}px;line-height:1.05;white-space:nowrap">{rich(ln["q"])}</div>'
+                   f'<div id="{seg.id}-t{k}" class="{cls}" style="position:absolute;left:0;top:0;font-size:{fs}px;line-height:1.05;white-space:nowrap">{rich(ln["zh"])}</div></div>')
+        body += (f'<div id="{seg.id}-L{k}" class="ab" style="left:0;right:0;top:{ys[k]:.0f}px;display:flex;justify-content:center;align-items:center;gap:22px;'
+                 f'transform-origin:50% 50%">{tag}{txt}</div>')
+        t = times[k]
+        s += (f'tl.set("#{seg.id}-fl",{{opacity:{0.55 if k else 0.35}}},{t:.3f});\n'
+              f'tl.to("#{seg.id}-fl",{{opacity:0,duration:0.2,ease:"power2.out"}},{t + 0.01:.3f});\n')
+        if tag:
+            s += f'tl.fromTo("#{seg.id}-g{k}",{{opacity:0,x:-50}},{{opacity:1,x:0,duration:0.3,ease:"power3.out"}},{t:.3f});\n'
+        if ln.get("q"):
+            t2 = seg.at_t({"t": ln.get("t2")}, t + 1.0) if ln.get("t2") is not None else t + 1.0
+            s += st.title_in(f"#{seg.id}-q{k}", t + 0.05)
+            s += f'tl.set("#{seg.id}-t{k}",{{opacity:0}},0);\n'
+            s += f'tl.to("#{seg.id}-q{k}",{{opacity:0,rotationX:70,duration:0.18,ease:"power2.in"}},{t2 - 0.12:.3f});\n'
+            s += st.title_in(f"#{seg.id}-t{k}", t2)
+            reveal = t2
+        else:
+            s += st.title_in(f"#{seg.id}-t{k}", t + 0.05)
+            reveal = t + 0.05
+            if ln.get("t2") is not None:  # 没有问句时，t2 是光爆的时刻（说到关键词那一下）
+                reveal = seg.at_t({"t": ln.get("t2")}, reveal)
+        if big:
+            cy_ = ys[k] + fs * 0.52
+            for j in range(2):
+                body += (f'<div id="{seg.id}-r{k}{j}" class="ab" data-layout-ignore style="left:{540 - 170}px;top:{cy_ - 170:.0f}px;width:340px;height:340px;'
+                         f'border-radius:50%;border:{4 - j}px solid {a};box-shadow:0 0 30px {a},inset 0 0 24px {a}88;opacity:0"></div>')
+                s += (f'tl.set("#{seg.id}-r{k}{j}",{{opacity:0,scale:0.35}},0);\n'
+                      f'tl.set("#{seg.id}-r{k}{j}",{{opacity:0.95}},{reveal + j * 0.1:.3f});\n'
+                      f'tl.to("#{seg.id}-r{k}{j}",{{opacity:0,scale:{2.6 + j * 0.6},duration:{0.8 + j * 0.15:.2f},ease:"power2.out"}},{reveal + j * 0.1 + 0.01:.3f});\n')
+            body += (f'<div id="{seg.id}-gl{k}" class="ab" data-layout-ignore style="left:140px;right:140px;top:{ys[k] - 30:.0f}px;height:{fs + 60:.0f}px;'
+                     f'background:radial-gradient(closest-side,rgba({a_rgb},.55),rgba({a_rgb},0));opacity:0"></div>')
+            s += (f'tl.set("#{seg.id}-gl{k}",{{opacity:0}},0);\n'
+                  f'tl.to("#{seg.id}-gl{k}",{{opacity:1,duration:0.18}},{reveal:.3f});\n'
+                  f'tl.to("#{seg.id}-gl{k}",{{opacity:0.45,duration:0.6}},{reveal + 0.2:.3f});\n')
+            film.sfx_at(seg, reveal, "impact", 0.25)
+        film.sfx_at(seg, t, "whoosh" if k == 0 else "snap")
+        if k > 0:
+            s += f'tl.to("#{seg.id}-L{k - 1}",{{opacity:0.42,scale:0.86,duration:0.3,ease:"power2.out"}},{t:.3f});\n'
+            if lines[k - 1].get("not"):
+                s += f'tl.fromTo("#{seg.id}-x{k - 1}",{{scaleX:0}},{{scaleX:1,duration:0.3,ease:"power2.out"}},{t + 0.05:.3f});\n'
+        s += floaty(f"#{seg.id}-L{k}", seg.d, 4, 3.0, t + 0.5)
+    # 段尾光扫，转进正片
+    body += (f'<div id="{seg.id}-sw" class="ab" data-layout-ignore style="left:-760px;top:-100px;width:640px;height:2120px;opacity:0;transform:skewX(-16deg);'
+             f'background:linear-gradient(90deg,transparent,{a}88 30%,rgba(255,255,255,.9) 50%,{a}88 70%,transparent)"></div>')
+    te = max(times[-1] + 0.6, seg.d - 0.32)   # 光扫压在段尾，最后一行至少留约 1 秒
+    s += (f'tl.set("#{seg.id}-fl",{{opacity:0}},0);\n'
+          f'tl.set("#{seg.id}-sw",{{x:0,opacity:1}},{te:.3f});\n'
+          f'tl.to("#{seg.id}-sw",{{x:2400,opacity:1,duration:0.42,ease:"power2.in"}},{te + 0.01:.3f});\n'
+          f'tl.set("#{seg.id}-sw",{{opacity:0}},{te + 0.44:.3f});\n'
+          f'tl.to([{",".join(f"{chr(34)}#{seg.id}-L{k}{chr(34)}" for k in range(n))},"#{seg.id}-sc"],{{opacity:0,duration:0.18}},{te + 0.16:.3f});\n')
+    film.sfx_at(seg, te, "whoosh")
+    sc = d.get("punch") or [1.05, 1.11, 1.17][:n]
+    seg.punch = [(round(seg.start + times[k], 3), sc[min(k, len(sc) - 1)]) for k in range(n)]
+    film.zone(seg, "hook", 60, ys[0] - 10, W - 120, y - ys[0])
     film.scene(seg.id, body, s)
 
 
@@ -389,5 +486,5 @@ def plain_layout(film, seg):
 HOST_LAYOUTS = {
     "plain": plain_layout,
     "title_top": title_top, "side_tags": side_tags, "chest_cards": chest_cards, "namecard": namecard,
-    "counter": counter, "sticker": sticker, "gauge": gauge, "plaque": plaque, "ring": ring,
+    "counter": counter, "sticker": sticker, "gauge": gauge, "plaque": plaque, "ring": ring, "hook": hook,
 }

@@ -366,7 +366,7 @@ class Cilan(Style):
     }
     pip = {"shape": "circle", "size": 230}
     chart, quote, chapter = "paper", "block", "hud"
-    signature = ["counter", "bars", "ring"]
+    signature = ["counter", "bars", "ring", "ring_full"]   # 01-五套风格：招牌是 ring／ring_full（全屏版）
     enter_default, card_default = "flip", "toss"
     css_tpl = """
 .T1{background:linear-gradient(180deg,#FFFFFF 0%%,#EEF3FF 45%%,%(lt)s 100%%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(10,20,50,.8)) drop-shadow(0 0 20px rgba(%(argb)s,.35));font-family:SM}

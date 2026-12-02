@@ -4,6 +4,7 @@
 变化来源：①风格的材质和入场动作 ②本片母题图标 ③film.rng(seg) 决定镜像、倾斜方向、入场方向 ④data 里的内容本身（条数、数值、配图）。
 """
 import math
+import re
 from .core import W, HOST_H, CAP_Y, BuildError, chars, chars_in, drift, esc, plain, rich, fit_fs, floaty, icon, lcg, pip, pip_in, sway, tw, BG_END, BLEED_W, BLEED_X
 from .frame import band, grade_cls, grade_ov, graphic_bg, motif_pattern
 from .styles import brush_in
@@ -221,14 +222,21 @@ def band_scene(film, seg):
 
 # ================================================================ 3 柱状图
 def _bars_main(film, seg):
-    """data: title{zh,en}, values[…], labels[…]（可选）, hi[起,止]（高亮区间）, hi_label, hi_t, line{label,t}（持平虚线）, q_t（问号）, bars_t, note。
+    """data: title{zh,en}, values[…], labels[…]（可选）, hi[起,止]（高亮区间）, hi_label, hi_t, line{label,t}（持平虚线）, q_t（问号）, bars_t, note，
+    tops[…]（白纸面板上每根柱子顶上的大字，可选）。bars_t 写成列表时每根柱子在各自的时间长出来（可写 @关键词）。
     风格 chart=paper 时画在白纸立体面板上（瓷蓝），否则是深色底金色柱（其他风格）。"""
     d = seg.data
     st = film.st
     vals = d["values"]
     n = len(vals)
     vmax = max(vals)
-    bt0 = seg.at("bars_t", 0.6)
+    if isinstance(d.get("bars_t"), list):
+        bts = [seg.L(x) for x in d["bars_t"]][:n]
+        bts += [bts[-1] + 0.14 * (k + 1) for k in range(n - len(bts))] if bts else []
+        bt0 = bts[0] if bts else 0.6
+    else:
+        bt0 = seg.at("bars_t", 0.6)
+        bts = [bt0 + k * 0.14 for k in range(n)]
     s = ""
     if st.chart == "paper" and not d.get("glass"):
         bg, s = graphic_bg(film, seg, pattern=True)
@@ -244,7 +252,12 @@ def _bars_main(film, seg):
             bars_html += (f'<div id="{seg.id}-b{k}" class="ab" style="left:{x:.0f}px;top:{260 + chh - h:.0f}px;width:{bw:.0f}px;height:{h:.0f}px;'
                           f'background:linear-gradient(180deg,{col},{col}CC);border-radius:4px 4px 0 0;transform-origin:50% 100%"></div>')
             lab = (d.get("labels") or [""] * n)[k]
-            bars_html += f'<div class="ab" style="left:{x - 20:.0f}px;top:{260 + chh + 14}px;width:{bw + 40:.0f}px;text-align:center;font:500 22px/1 NUM,EN;color:#5A6480">{rich(lab)}</div>'
+            lab_font = "400 30px/1 SM" if re.search(r"[\u4e00-\u9fff]", lab) else "500 22px/1 NUM,EN"
+            bars_html += f'<div class="ab" style="left:{x - 20:.0f}px;top:{260 + chh + 14}px;width:{bw + 40:.0f}px;text-align:center;font:{lab_font};color:#5A6480">{rich(lab)}</div>'
+            top = (d.get("tops") or [""] * n)[k] if k < len(d.get("tops") or []) else ""
+            if top:
+                bars_html += (f'<div id="{seg.id}-tp{k}" class="ab" style="left:{x - 40:.0f}px;top:{260 + chh - h - 70:.0f}px;width:{bw + 80:.0f}px;text-align:center;'
+                              f'font:400 50px/1 SM;color:{col};opacity:0">{rich(top)}</div>')
         grid = "".join(f'<div class="ab" style="left:70px;right:50px;top:{260 + chh * k / 4:.0f}px;height:1px;background:rgba(20,40,92,.1)"></div>' for k in range(5))
         body = bg + (f'<div id="{seg.id}-pf" class="fl" style="left:{(W - pw) / 2:.0f}px;top:250px;width:{pw}px;height:{ph_}px">'
                      f'<div id="{seg.id}-p" class="paper" style="left:0;top:0;width:{pw}px;height:{ph_}px">'
@@ -292,8 +305,14 @@ def _bars_main(film, seg):
         s += head_in(film, seg) + ps
         seg.cap_y_set = 1380
     for k in range(n):
-        s += f'tl.fromTo("#{seg.id}-b{k}",{{scaleY:0,transformOrigin:"50% 100%"}},{{scaleY:1,duration:0.45,ease:"power3.out"}},{bt0 + k * 0.14:.2f});\n'
-    film.sfx_at(seg, bt0, "swoosh")
+        s += f'tl.fromTo("#{seg.id}-b{k}",{{scaleY:0,transformOrigin:"50% 100%"}},{{scaleY:1,duration:0.45,ease:"power3.out"}},{bts[k]:.2f});\n'
+        if st.chart == "paper" and k < len(d.get("tops") or []) and d["tops"][k]:
+            s += f'tl.fromTo("#{seg.id}-tp{k}",{{opacity:0,y:24}},{{opacity:1,y:0,duration:0.4,ease:"back.out(1.8)"}},{bts[k] + 0.3:.2f});\n'
+    if isinstance(d.get("bars_t"), list):
+        for k in range(n):
+            film.sfx_at(seg, bts[k], "swoosh" if k < n - 1 else "snap")
+    else:
+        film.sfx_at(seg, bt0, "swoosh")
     if d.get("hi") and st.chart != "paper":
         ht = seg.at("hi_t", bt0 + n * 0.14 + 0.3)
         s += f'tl.fromTo("#{seg.id}-hi",{{opacity:0}},{{opacity:1,duration:0.35}},{ht:.3f});\n'
@@ -306,6 +325,41 @@ def _bars_main(film, seg):
     if d.get("q_t") and st.chart != "paper":
         s += f'tl.fromTo("#{seg.id}-q",{{opacity:0,scale:1.6,rotation:-12}},{{opacity:1,scale:1,rotation:0,duration:0.45,ease:"back.out(2)"}},{seg.L(d["q_t"]):.3f});\n'
         film.sfx_at(seg, seg.L(d["q_t"]), "impact", 0.2)
+    film.scene(seg.id, body, s)
+
+
+# ================================================================ 全屏竖版实景
+def scene(film, seg):
+    """data: video（竖版全屏素材键 full_x：prep.py broll --kinds full）, title{zh,en}（可选，一行小标题）, tag{zh,t,x,y}（可选，画面上的一枚小标签）,
+    pip（默认不放小窗；写坐标才放）。街景、海景这类让画面松一口气的段落：竖版实拍铺满，慢推，上下压暗托住标题和字幕。"""
+    d = seg.data
+    g = grade_cls(film, seg)
+    body = ('<div class="bgbase" data-layout-ignore></div>'
+            # 视频外面套一层背景容器：渲染时视频会被替换成别的元素，安全区检查靠容器把整块当背景藏起来
+            f'<div id="{seg.id}-vw" class="ab" data-layout-ignore style="left:0;top:0;width:{W}px;height:1920px;overflow:hidden">'
+            f'<video id="{seg.id}-v" class="clip{g}" data-start="0" data-duration="{seg.d:.3f}" src="{film.a(d["video"])}" muted playsinline '
+            f'style="position:absolute;left:0;top:0;width:{W}px;height:1920px;object-fit:cover;transform-origin:50% 42%"></video></div>' + grade_ov(film, seg)
+            # 上方压暗托住标题（天空常是最亮的地方），下方压暗托住字幕
+            + '<div class="ab" data-layout-ignore style="inset:0;background:linear-gradient(180deg,rgba(4,10,26,.66) 0%,rgba(4,10,26,.46) 15%,rgba(4,10,26,.12) 25%,'
+              'rgba(0,0,0,0) 32%,rgba(0,0,0,0) 56%,rgba(0,0,0,.5) 74%,rgba(0,0,0,.72) 100%)"></div>' + BG_END)
+    push = {"calm": 1.04, "punch": 1.1}.get(d.get("energy"), 1.07)   # 节奏决定慢推幅度
+    s = f'tl.fromTo("#{seg.id}-v",{{scale:1.0}},{{scale:{push},duration:{seg.d:.2f},ease:"none"}},0);\n'
+    if d.get("title"):
+        body += header(film, seg, d["title"]["zh"], d["title"].get("en", ""), 300, 64)
+        s += head_in(film, seg, seg.at("t", 0.3))
+    if d.get("tag"):
+        tg = d["tag"]
+        tt = seg.at_t(tg, 0.8)
+        body += f'<div id="{seg.id}-tg" class="badge2" style="left:{tg.get("x", 600)}px;top:{tg.get("y", 1060)}px;opacity:0">{rich(tg["zh"])}</div>'
+        s += (f'tl.fromTo("#{seg.id}-tg",{{opacity:0,scale:0.7}},{{opacity:1,scale:1,duration:0.35,ease:"back.out(2)"}},{tt:.3f});\n'
+              + floaty(f"#{seg.id}-tg", seg.d, 6, 3.4, tt + 0.4))
+        film.sfx_at(seg, tt, "snap")
+    if d.get("pip"):
+        ph, ps = put_pip(film, seg, pip_spec(film, seg, style_pip(film, seg)))
+        body += ph
+        s += ps
+    film.sfx_at(seg, 0.05, "swoosh")
+    seg.cap_y_set = CAP_Y
     film.scene(seg.id, body, s)
 
 
@@ -565,20 +619,127 @@ def tilt_chart(film, seg):
 
 
 # ================================================================ 9 金句卡（按风格四种做法）
-def pband(seg, k, cx, cy, rx, ry, rgb, n=170, seed=5):
-    g = lcg(seed + k * 13)
-    dots = []
-    for i in range(n):
-        ang = next(g) * 2 * math.pi
-        jr = (next(g) + next(g) + next(g) - 1.5) * 0.22
-        x = cx + math.cos(ang) * rx * (1 + jr)
-        y = cy + math.sin(ang) * ry * (1 + jr) + (next(g) - 0.5) * 26
-        sz = 1.5 + next(g) * 3.2
-        dots.append(f'<i style="left:{x:.0f}px;top:{y:.0f}px;width:{sz:.1f}px;height:{sz:.1f}px;opacity:{0.25 + next(g) * 0.7:.2f}"></i>')
-    glow = (f'<div class="ab" style="left:{cx - rx * 1.1:.0f}px;top:{cy - ry * 1.6:.0f}px;width:{rx * 2.2:.0f}px;height:{ry * 3.2:.0f}px;'
-            f'background:radial-gradient(ellipse at 50% 50%,rgba({rgb},.40),rgba({rgb},.10) 45%,transparent 70%)"></div>')
-    return (f'<div id="{seg.id}-pb{k}" class="ab" data-layout-ignore style="inset:0">{glow}' + "".join(dots) + "</div>",
-            f"#{seg.id}-pb{k} i{{position:absolute;border-radius:50%;background:rgba({rgb},1);box-shadow:0 0 6px rgba({rgb},.9)}}")
+# ---------------------------------------------------------------- 粒子光球（画布，按时间逐帧算）
+# 12-02 照参考片重做（原来是 170 个静止圆点＋一块光晕，被判「简单粗糙」）。参考片的粒子是一套 3D 场景：
+#   ① 上下两层粒子环（俯视成椭圆，几千颗细粒子，近边亮远边暗、绕竖轴转，亮的拖短尾）
+#   ② 一层很稀的球壳把两层环连成一个球
+#   ③ 每层环正前方一道横向镜头光条（亮芯＋长细线）
+#   ④ 满屏星尘朝镜头飞（放射状短线，越近越长越亮），四周几片暖色光束像隧道壁
+#   ⑤ 全部叠两层模糊做泛光
+# 动作：开场粒子从外圈汇聚成环；重音那一刻（t_hit）环往外一弹、光条一亮；全程镜头慢慢推近。
+# 画面只由时间 t 决定（种子随机数＋公式），逐帧导出时可以任意跳帧。
+_PORB_JS = r"""
+(function(){
+const cv=document.getElementById("%(id)s");if(!cv)return;
+const X=cv.getContext("2d"),W=1080,H=1920,CX=%(cx)d,CY=%(cy)d,D=%(dur).3f,TH=%(hit).3f;
+const O=document.createElement("canvas");O.width=W;O.height=H;const OX=O.getContext("2d");
+const B=document.createElement("canvas");B.width=W/2;B.height=H/2;const BX=B.getContext("2d");
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const R=rng(%(seed)d);function gs(){return (R()+R()+R()-1.5)/0.5;}
+const C="%(rgb)s",HI="%(hi)s";
+function sprite(n){const s=document.createElement("canvas");s.width=s.height=n;const g=s.getContext("2d");
+ const gr=g.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);gr.addColorStop(0,"rgba("+HI+",1)");gr.addColorStop(.18,"rgba("+HI+",.9)");
+ gr.addColorStop(.42,"rgba("+C+",.35)");gr.addColorStop(1,"rgba("+C+",0)");g.fillStyle=gr;g.fillRect(0,0,n,n);return s;}
+const SP=sprite(32);
+const RR=%(rr)d,RY=%(ry)d,RS=%(rs)d;
+const P=[];
+[[-RY,%(n1)d,1],[RY,%(n2)d,-1]].forEach(function(rg,ri){for(let i=0;i<rg[1];i++){
+ const rim=R()<.72;const rad=rim?RR*(1+gs()*.075):RR*(.30+.66*Math.sqrt(R()));
+ P.push({k:0,ri:ri,oy:rg[0],y:rg[0]+gs()*(rim?7:12),th:R()*6.2832,r:rad,s:.35+Math.pow(R(),4)*2.2,a:.22+R()*.78,
+  w:rg[2]*(.20+.10*R())*Math.pow(RR/rad,.6),tail:R()<.22});}});
+for(let i=0;i<%(ns)d;i++){const z=R()*2-1,ph=R()*6.2832,q=Math.sqrt(1-z*z);
+ P.push({k:1,x:q*Math.cos(ph)*RS,y:z*RS*.92,z:q*Math.sin(ph)*RS,s:.4+R()*1.1,a:.10+R()*.30});}
+const S=[];for(let i=0;i<%(nst)d;i++){S.push({x:(R()*2-1)*2600,y:(R()*2-1)*3600,z:R(),a:.25+R()*.75,w:.5+R()*1.0,d:R()<.45});}
+const BM=[];for(let i=0;i<%(nbeam)d;i++){BM.push({a:i/%(nbeam)d*6.2832+(R()-.5)*.35,w:.05+R()*.07,l:.55+R()*.45,ph:R()*6.28});}
+function ease(x){x=Math.min(1,Math.max(0,x));return 1-Math.pow(1-x,3);}
+function draw(t){
+ const kin=ease(t/1.0),hit=t>=TH?Math.exp(-(t-TH)/.45):0,pre=t<TH?Math.exp(-Math.pow((TH-t)/.18,2)):0;
+ const zoom=.95+.09*(t/D),tau=.20+.02*Math.sin(t*.7),ct=Math.cos(tau),st=Math.sin(tau),DC=2600,F=2600*zoom;
+ X.setTransform(1,0,0,1,0,0);X.clearRect(0,0,W,H);
+ // ④-1 光束：半分辨率画、模糊后放大叠加
+ BX.setTransform(1,0,0,1,0,0);BX.clearRect(0,0,W/2,H/2);BX.filter="blur(11px)";BX.globalCompositeOperation="lighter";
+ for(const b of BM){const a=b.a+t*.045,L=1500*b.l,br=(.55+.45*Math.sin(t*1.3+b.ph))*%(beam).3f*kin;
+  const g=BX.createRadialGradient(CX/2,CY/2,90,CX/2,CY/2,L/2);g.addColorStop(0,"rgba("+C+",0)");g.addColorStop(.35,"rgba("+C+","+(.05*br)+")");g.addColorStop(.7,"rgba("+C+","+(.30*br)+")");g.addColorStop(1,"rgba("+C+","+(.55*br)+")");
+  BX.fillStyle=g;BX.beginPath();BX.moveTo(CX/2,CY/2);BX.arc(CX/2,CY/2,L/2,a-b.w,a+b.w);BX.closePath();BX.fill();}
+ BX.filter="none";X.globalCompositeOperation="lighter";X.drawImage(B,0,0,W,H);
+ // ④-2 星尘：朝镜头飞，画成放射状短线
+ X.lineCap="round";const ZN=160,ZF=5200,V=%(speed)d;
+ for(const s of S){let z=ZN+(((s.z*(ZF-ZN)-V*t)%%(ZF-ZN))+(ZF-ZN))%%(ZF-ZN);const z2=Math.min(ZF,z+V*.022);
+  const f1=900/z,f2=900/z2,x1=CX+s.x*f1,y1=CY+s.y*f1,x2=CX+s.x*f2,y2=CY+s.y*f2;
+  if(x1<-50||x1>W+50||y1<-50||y1>H+50)continue;
+  const dc=Math.hypot(x1-CX,(y1-CY)*.8),cf=Math.min(1,Math.max(0,(dc-170)/320));
+  const al=Math.min(1,1.5*s.a*Math.min(1,(ZF-z)/(ZF*.6))*cf*kin*%(stars).3f);if(al<.02)continue;
+  const lw=Math.min(2.6,s.w*Math.max(.45,f1*1.1));X.strokeStyle="rgba(255,240,222,"+(al*.75).toFixed(3)+")";X.lineWidth=lw;
+  X.beginPath();X.moveTo(x2,y2);X.lineTo(x1,y1);X.stroke();
+  if(s.d){X.globalAlpha=Math.min(1,al);const sz=lw*4.2;X.drawImage(SP,x1-sz/2,y1-sz/2,sz,sz);X.globalAlpha=1;}}
+ // ①② 粒子环＋球壳 → 离屏层（做泛光用）
+ OX.setTransform(1,0,0,1,0,0);OX.clearRect(0,0,W,H);OX.globalCompositeOperation="lighter";
+ const grow=(1+.9*(1-kin))*(1+.13*hit),rot=t*.18;
+ function pj(x,y,z,oy){const ys=y*ct+z*st,zs=-y*st+z*ct,sc=F/(DC-zs);return [CX+x*sc,CY+(oy||0)*zoom+ys*sc,sc,zs];}
+ OX.strokeStyle="rgba("+HI+",.55)";OX.lineCap="round";
+ for(const p of P){let x,y,z,a;
+  let oy=0;
+  if(p.k===0){const th=p.th+p.w*t+(1-kin)*1.6*(p.ri?-1:1),r=p.r*grow;x=Math.cos(th)*r;z=Math.sin(th)*r;y=(p.y-p.oy)*(1+.4*(1-kin));oy=p.oy*(1+.08*hit);a=p.a;}
+  else{const c=Math.cos(rot),s_=Math.sin(rot);x=p.x*c+p.z*s_;z=-p.x*s_+p.z*c;y=p.y;x*=grow;z*=grow;y*=grow;a=p.a*(1+1.5*hit);}
+  const q=pj(x,y,z,oy),front=(q[3]/(RR*1.2)+1)/2,al=a*kin*(.28+.72*Math.min(1,Math.max(0,front)))*(1+.6*hit);
+  if(al<.015)continue;const sz=p.s*q[2]*3.4;
+  OX.globalAlpha=Math.min(1,al);OX.drawImage(SP,q[0]-sz/2,q[1]-sz/2,sz,sz);
+  if(p.k===0&&p.tail&&front>.35){const th0=p.th+p.w*(t-.12)+(1-kin)*1.6*(p.ri?-1:1),r=p.r*grow;
+   const q0=pj(Math.cos(th0)*r,y,Math.sin(th0)*r,oy);OX.globalAlpha=Math.min(1,al*.7);OX.lineWidth=Math.max(.6,p.s*q[2]*.7);
+   OX.beginPath();OX.moveTo(q0[0],q0[1]);OX.lineTo(q[0],q[1]);OX.stroke();}}
+ OX.globalAlpha=1;
+ [-RY,RY].forEach(function(yy){const q=pj(0,0,0,yy*(1+.08*hit)),rx=RR*grow*q[2]*1.05,ry_=RR*grow*q[2]*st*1.1;
+  OX.save();OX.translate(q[0],q[1]);OX.scale(1,ry_/rx);const g=OX.createRadialGradient(0,0,rx*.2,0,0,rx);
+  g.addColorStop(0,"rgba("+C+","+(.05*kin)+")");g.addColorStop(.75,"rgba("+C+","+(.09*kin*(1+hit))+")");g.addColorStop(1,"rgba("+C+",0)");
+  OX.fillStyle=g;OX.fillRect(-rx,-rx,2*rx,2*rx);OX.restore();});
+ // ③ 光条：每层环正前方
+ [-RY,RY].forEach(function(yy,i){const q=pj(0,0,RR*grow,yy*(1+.08*hit)),fl=kin*(%(flare).3f+.9*hit+.5*pre)*(.88+.12*Math.sin(t*2.4+i*1.7));
+  function streak(w,h,a,col){OX.save();OX.translate(q[0],q[1]);OX.scale(1,h/w);const g=OX.createRadialGradient(0,0,0,0,0,w);
+   g.addColorStop(0,"rgba("+col+","+Math.min(1,a)+")");g.addColorStop(.25,"rgba("+col+","+Math.min(1,a*.45)+")");g.addColorStop(1,"rgba("+col+",0)");
+   OX.fillStyle=g;OX.fillRect(-w,-w,2*w,2*w);OX.restore();}
+  streak(250,11,.95*fl,HI);streak(470,2.6,.75*fl,"255,250,236");streak(90,30,.5*fl,C);});
+ // ⑤ 泛光：两层模糊＋原图
+ X.globalCompositeOperation="lighter";X.filter="blur(26px)";X.globalAlpha=.55;X.drawImage(O,0,0);
+ X.filter="blur(8px)";X.globalAlpha=.85;X.drawImage(O,0,0);X.filter="none";X.globalAlpha=1;X.drawImage(O,0,0);
+ X.globalCompositeOperation="source-over";}
+const T={t:0};draw(0);
+tl.fromTo(T,{t:0},{t:D,duration:D,ease:"none",onUpdate:function(){draw(T.t);}},0);
+})();
+"""
+
+
+def _mix(rgb, to, k):
+    return ",".join(str(round(c + (t - c) * k)) for c, t in zip(rgb, to))
+
+
+def porb(film, seg, cx=540, cy=880, rr=400, ry=272, hit=None, stars=1.0, beams=1.0, dense=1.0):
+    """粒子光球（画布版）。返回 (html, js)：html 放在背景层（BG_END 之前，不进缩放层），js 接在段落脚本里（要用 tl）。
+    hit：重音时间（段内秒），环往外一弹、光条一亮；stars／beams：星尘和光束强度（压在实拍上时调低）。"""
+    argb = film.st.c.get("argb", "255,196,140")
+    rgb = [int(x) for x in argb.split(",")]
+    seed = int(film.rng(seg, "porb").random() * 1e6) + 7
+    js = _PORB_JS % dict(id=f"{seg.id}-pc", cx=cx, cy=cy, dur=seg.d, hit=hit if hit is not None else seg.d * 0.45, seed=seed,
+                         rgb=argb, hi=_mix(rgb, (255, 250, 236), 0.72), rr=rr, ry=ry, rs=int(rr * 1.02),
+                         n1=int(3200 * dense), n2=int(3800 * dense), ns=int(900 * dense), nst=int(2600 * stars) if stars else 0,
+                         nbeam=11, beam=0.9 * beams, speed=1250, stars=min(1.0, stars), flare=0.8)
+    html = f'<canvas id="{seg.id}-pc" class="ab" data-layout-ignore width="1080" height="1920" style="left:0;top:0;width:1080px;height:1920px"></canvas>'
+    return html, js
+
+
+def metal_css(film, sel):
+    """金属大字（参考片的金属字）：逐字竖向金属渐变＋细亮边，父级叠几层暗边做出厚度和外发光。
+    sel 是父级选择器；字上的强调（hl）换一套更饱和的渐变，不再是平涂强调色。"""
+    rgb = [int(x) for x in film.st.c.get("argb", "233,196,106").split(",")]
+    dk = ",".join(str(round(c * 0.36)) for c in rgb)
+    hi, lt, mid, deep, low = (_mix(rgb, (255, 252, 240), 0.86), _mix(rgb, (255, 250, 236), 0.55), ",".join(map(str, rgb)),
+                              ",".join(str(round(c * 0.42)) for c in rgb), _mix(rgb, (255, 248, 230), 0.35))
+    g1 = f"linear-gradient(180deg,rgb({hi}) 0%,rgb({lt}) 30%,rgb({mid}) 47%,rgb({deep}) 52%,rgb({mid}) 62%,rgb({low}) 82%,rgb({hi}) 100%)"
+    g0 = f"linear-gradient(180deg,#FFFFFF 0%,#F4F1EA 32%,#B9B3A6 48%,#5E574B 53%,#A9A294 63%,#E9E4DA 84%,#FFFFFF 100%)"
+    return (f"{sel} .ch{{background:{g0};-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;"
+            f"-webkit-text-stroke:1px rgba(255,250,236,.28);text-shadow:none}}"
+            f"{sel} .ch.hl{{background:{g1};-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none}}"
+            f"{sel}{{filter:drop-shadow(0 1px 0 rgba({dk},1)) drop-shadow(0 2px 0 rgba({dk},.9)) drop-shadow(0 3px 0 rgba(20,12,4,.9)) "
+            f"drop-shadow(0 0 22px rgba({','.join(map(str, rgb))},.32)) drop-shadow(0 14px 26px rgba(0,0,0,.65))}}")
 
 
 def quote(film, seg):
@@ -595,15 +756,12 @@ def quote(film, seg):
     if mode == "particles":
         bgv = (f'<video id="{seg.id}-bgv" class="clip{grade_cls(film, seg)}" data-start="0" data-duration="{seg.d:.3f}" src="{film.a(d["video"])}" muted playsinline style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover"></video>'
                if d.get("video") else "")
-        p1, c1 = pband(seg, 1, 540, 640, 380, 60, argb)
-        p2, c2 = pband(seg, 2, 540, 1110, 380, 60, argb)
-        css = c1 + c2
+        # 粒子光球（画布 3D 粒子，见 porb）；压在实拍上时星尘和光束调低
+        pc, pjs = porb(film, seg, cy=880, rr=340, ry=225, hit=(t2 if t2 is not None else t1) + 0.05,
+                       stars=0.55 if d.get("video") else 1.0, beams=0.5 if d.get("video") else 1.0)
         body = (f'<div class="bgbase"></div>{bgv}'
-                f'<div id="{seg.id}-rays" class="ab" data-layout-ignore style="left:-420px;top:-420px;width:1920px;height:2760px;background:repeating-conic-gradient(from 0deg at 50% 46%,rgba({argb},.16) 0deg 1.4deg,transparent 1.4deg 8deg);-webkit-mask:radial-gradient(circle at 50% 46%,transparent 16%,#000 58%)"></div>'
-                f'<div class="ab" style="inset:0;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,0) 8%,rgba(0,0,0,.78) 72%)"></div>{BG_END}{p1}{p2}')
-        s += (f'tl.fromTo("#{seg.id}-rays",{{rotation:0}},{{rotation:12,duration:{seg.d:.2f},ease:"none"}},0);\n'
-              f'tl.fromTo("#{seg.id}-pb1",{{opacity:0,scale:0.9}},{{opacity:1,scale:1.06,duration:{seg.d:.2f},ease:"none"}},0);\n'
-              f'tl.fromTo("#{seg.id}-pb2",{{opacity:0,scale:0.9}},{{opacity:1,scale:1.06,duration:{seg.d:.2f},ease:"none"}},0);\n')
+                f'<div class="ab" style="inset:0;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,.15) 8%,rgba(0,0,0,.72) 76%)"></div>{pc}{BG_END}')
+        s += pjs
         y_lab, y_big = 690, 860
         pdef = ("circle", 760, 250, 290, 290) if st.pip["shape"] != "rect" else ("rect", 810, 220, 230, 290)
     elif mode == "banner":
@@ -1025,13 +1183,18 @@ def ending(film, seg):
     mode = st.quote if st.quote != "block" else "particles"
     css = ""
     if mode == "particles":
-        argb = st.c.get("argb", "255,196,140")
-        p1, c1 = pband(seg, 1, 540, 640, 380, 60, argb)
-        p2, c2 = pband(seg, 2, 540, 1160, 380, 60, argb)
-        css = c1 + c2
-        body = f'<div class="bgbase"></div><div class="ab" style="inset:0;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,0) 8%,rgba(0,0,0,.78) 72%)"></div>{BG_END}{p1}{p2}'
-        s = (f'tl.fromTo("#{seg.id}-pb1",{{opacity:0,scale:0.9}},{{opacity:1,scale:1.06,duration:{seg.d:.2f},ease:"none"}},0);\n'
-             f'tl.fromTo("#{seg.id}-pb2",{{opacity:0,scale:0.9}},{{opacity:1,scale:1.06,duration:{seg.d:.2f},ease:"none"}},0);\n')
+        # 粒子光球：画布 3D 粒子（见 porb）。光球中心对准两行大字中间，重音落在第二行出现的那一刻
+        pc, pjs = porb(film, seg, cy=892, rr=340, ry=242, hit=t2 + 0.05)
+        vig = '<div class="ab" style="inset:0;background:radial-gradient(circle at 50% 47%,rgba(0,0,0,0) 30%,rgba(0,0,0,.62) 82%)"></div>'
+        s = ""
+        if seg.bg:   # 段落写了底图（可配 bg_soft）：先铺底图，再压暗角和粒子
+            bgb, bgs = graphic_bg(film, seg, pattern=False)
+            body = bgb.replace(BG_END, "") + vig + pc + BG_END
+            s = bgs
+        else:
+            body = f'<div class="bgbase"></div>{pc}{vig}{BG_END}'
+        s += pjs
+        css = metal_css(film, f"#{seg.id}-b1") + metal_css(film, f"#{seg.id}-b2")
     else:
         body, s = graphic_bg(film, seg, photo=seg.bg)
     cls1 = "TB" if mode == "brush" else "T2"
@@ -1039,7 +1202,7 @@ def ending(film, seg):
     fs1 = min(150 if mode == "brush" else 96, fit_fs(d["big1"], 960, 150 if mode == "brush" else 96))
     fs2 = min(200 if mode == "brush" else 176, fit_fs(d["big2"], 960, 200 if mode == "brush" else 176))
     if d.get("pre"):
-        body += f'<div id="{seg.id}-pre" data-layout-allow-overlap class="head" style="top:640px"><h2 style="font-size:56px">{rich(d["pre"]["zh"])}</h2><p>{rich(d["pre"].get("en", ""))}</p></div>'
+        body += f'<div id="{seg.id}-pre" data-layout-allow-overlap class="head" style="top:{d.get("pre_top", 380 if mode == "particles" else 640)}px"><h2 style="font-size:56px">{rich(d["pre"]["zh"])}</h2><p>{rich(d["pre"].get("en", ""))}</p></div>'
         s += f'tl.fromTo("#{seg.id}-pre",{{opacity:0,y:20}},{{opacity:1,y:0,duration:0.4,ease:"power3.out"}},0.05);\ntl.to("#{seg.id}-pre",{{opacity:0,duration:0.3}},{t1 - 0.2:.3f});\n'
     rv = d.get("reveal") == "chars"
     body += (f'<div id="{seg.id}-b1" class="ab {"" if rv else cls1}" style="left:0;right:0;top:{800 - fs1:.0f}px;text-align:center;font-size:{fs1}px;line-height:1.1;letter-spacing:6px;opacity:0">{chars(d["big1"], cls1) if rv else rich(d["big1"])}</div>'
@@ -1290,6 +1453,6 @@ def cascade(film, seg):
 
 GRAPHIC_LAYOUTS = {
     "bigword_band": bigword_band, "band": band_scene, "bars": bars, "pip_cards": pip_cards, "grid4": grid4, "chain": chain,
-    "cascade": cascade, "tilt_chart": tilt_chart, "quote": quote, "chapter": chapter, "logo_wall": logo_wall, "doc": doc,
+    "cascade": cascade, "scene": scene, "tilt_chart": tilt_chart, "quote": quote, "chapter": chapter, "logo_wall": logo_wall, "doc": doc,
     "compare": compare, "bignum": bignum, "ring_full": ring_full, "product_row": product_row, "ending": ending,
 }

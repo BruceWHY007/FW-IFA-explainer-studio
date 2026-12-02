@@ -21,7 +21,7 @@ from tujie.layouts_host import HOST_LAYOUTS, head_box  # noqa: E402
 from tujie.layouts_graphic import GRAPHIC_LAYOUTS  # noqa: E402
 from tujie.forms import FORMS  # noqa: E402  卡牌、清单自己的做法
 
-LIMITS = {"band": 4, "quote": 3, "chapter": 4, "ending": 1}
+LIMITS = {"band": 4, "quote": 3, "chapter": 4, "ending": 1, "scene": 3}
 DEFAULT_LIMIT = 2
 PARA_KEYS = ("tone", "energy", "enter", "card_enter", "reveal")
 BAD_WORDS = ("风险", "亏", "跌", "泡沫", "危机", "破产", "陷阱", "损失", "警惕", "暴雷", "爆雷", "贵", "坑", "崩", "代价")
@@ -67,8 +67,8 @@ def resolve_times(film):
             for k, v in list(obj.items()):
                 if isinstance(v, str) and v.startswith("@") and k in TIME_KEYS:
                     obj[k] = conv(v, t0, t1, f"{where}.{k}")
-                elif k == "tiles_t" and isinstance(v, list):
-                    obj[k] = [conv(x, t0, t1, f"{where}.tiles_t") if isinstance(x, str) and x.startswith("@") else x for x in v]
+                elif k in ("tiles_t", "bars_t") and isinstance(v, list):
+                    obj[k] = [conv(x, t0, t1, f"{where}.{k}") if isinstance(x, str) and x.startswith("@") else x for x in v]
                 else:
                     walk(v, t0, t1, where)
         elif isinstance(obj, list):
@@ -142,7 +142,7 @@ def variety(film):
             warns.append(f"{seen[key]} 和 {s_.id} 版式相同、段落层参数也相同，动起来会一模一样：换入场、色调或节奏")
         seen.setdefault(key, s_.id)
     sig = set(film.st.signature)
-    if gs and not sig & set(cnt):
+    if gs and not sig & {s.layout for s in film.segs}:  # 招牌里有人物段版式（瓷蓝的 ring、counter），一起算
         warns.append(f"没用本风格（{film.st.name}）的招牌版式：{'、'.join(sorted(sig))}")
     if film.dur > 90 and len(cnt) < 5:
         warns.append(f"图解版式只有 {len(cnt)} 种，90 秒以上的片子至少 5 种")

@@ -97,8 +97,8 @@ class Seg:
                              f"不是段内秒数；或者改成 \"@关键词\"")
         return v
 
-    def times(self, items, key="t", first=0.4, last_pad=0.6, gap=0.6):
-        """列表项的出现时间（局部秒）。没写 t 的按段长均分。"""
+    def times(self, items, key="t", first=0.4, last_pad=0.6, gap=0.6, hold=None):
+        """列表项的出现时间（局部秒）。没写 t 的按段长均分。hold：最后一项至少停多久（默认 HOLD；开场钩子的字就是正在说的话，用短的）。"""
         n = len(items)
         out = []
         for k, it in enumerate(items):
@@ -109,7 +109,7 @@ class Seg:
                 out.append(round(first + span * k / max(1, n), 3))
         for k in range(1, n):  # 说得快时顺延：相邻两项至少隔 0.6 秒，免得前一张还没进场就被压暗
             out[k] = round(min(max(out[k], out[k - 1] + gap), self.d - 0.3), 3)
-        lim = self.d - HOLD  # 说得晚时提前：最后一项至少在画面上停 HOLD 秒，前面各项跟着往前挪
+        lim = self.d - (HOLD if hold is None else hold)  # 说得晚时提前：最后一项至少在画面上停 HOLD 秒，前面各项跟着往前挪
         for k in range(n - 1, -1, -1):
             out[k] = round(max(0.2, min(out[k], lim)), 3)
             lim = out[k] - gap
