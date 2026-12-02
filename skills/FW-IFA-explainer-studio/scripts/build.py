@@ -21,7 +21,7 @@ from tujie.layouts_host import HOST_LAYOUTS, head_box  # noqa: E402
 from tujie.layouts_graphic import GRAPHIC_LAYOUTS  # noqa: E402
 from tujie.forms import FORMS  # noqa: E402  卡牌、清单自己的做法
 
-LIMITS = {"band": 4, "quote": 3, "chapter": 4, "ending": 1, "scene": 3}
+LIMITS = {"band": 4, "quote": 3, "chapter": 4, "ending": 1, "scene": 3, "tunnel": 2}
 DEFAULT_LIMIT = 2
 PARA_KEYS = ("tone", "energy", "enter", "card_enter", "reveal")
 BAD_WORDS = ("风险", "亏", "跌", "泡沫", "危机", "破产", "陷阱", "损失", "警惕", "暴雷", "爆雷", "贵", "坑", "崩", "代价")

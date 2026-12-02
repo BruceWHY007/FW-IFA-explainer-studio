@@ -5,7 +5,7 @@
 """
 import math
 import re
-from .core import W, HOST_H, CAP_Y, BuildError, chars, chars_in, drift, esc, plain, rich, fit_fs, floaty, icon, lcg, pip, pip_in, sway, tw, BG_END, BLEED_W, BLEED_X
+from .core import W, HOST_H, CAP_Y, STAGE_K, STAGE_OY, BuildError, chars, chars_in, drift, esc, plain, rich, fit_fs, floaty, icon, lcg, pip, pip_in, sway, tw, BG_END, BLEED_W, BLEED_X
 from .frame import band, grade_cls, grade_ov, graphic_bg, motif_pattern
 from .styles import brush_in
 
@@ -619,88 +619,71 @@ def tilt_chart(film, seg):
 
 
 # ================================================================ 9 金句卡（按风格四种做法）
-# ---------------------------------------------------------------- 粒子光球（画布，按时间逐帧算）
-# 12-02 照参考片重做（原来是 170 个静止圆点＋一块光晕，被判「简单粗糙」）。参考片的粒子是一套 3D 场景：
-#   ① 上下两层粒子环（俯视成椭圆，几千颗细粒子，近边亮远边暗、绕竖轴转，亮的拖短尾）
-#   ② 一层很稀的球壳把两层环连成一个球
-#   ③ 每层环正前方一道横向镜头光条（亮芯＋长细线）
-#   ④ 满屏星尘朝镜头飞（放射状短线，越近越长越亮），四周几片暖色光束像隧道壁
-#   ⑤ 全部叠两层模糊做泛光
-# 动作：开场粒子从外圈汇聚成环；重音那一刻（t_hit）环往外一弹、光条一亮；全程镜头慢慢推近。
+# ---------------------------------------------------------------- 粒子隧道＋粒子球（画布，按时间逐帧算）
+# 12-02 第三次重做，逐帧照参考片的暗金粒子段（标签→标题→下排英文，背后是粒子场景），不加自己的东西：
+#   ① 金色光条隧道：四周一圈细长金条（有的带折角），从画面边缘往中心收，略虚；整圈缓慢旋转、往外涌
+#   ② 外层大粒子环：金白细尘铺成一个几乎占满画宽的大球壳，中间稀；一直在
+#   ③ 内层粒子球：说到标题时才浮现（略放大→原大、淡入）。尘偏白，两极最密，两极是青色光雾，下极一道细亮光
+#   ④ 两层粒子都绕竖轴慢转；全部叠泛光
 # 画面只由时间 t 决定（种子随机数＋公式），逐帧导出时可以任意跳帧。
-_PORB_JS = r"""
+_TUNNEL_JS = r"""
 (function(){
 const cv=document.getElementById("%(id)s");if(!cv)return;
-const X=cv.getContext("2d"),W=1080,H=1920,CX=%(cx)d,CY=%(cy)d,D=%(dur).3f,TH=%(hit).3f;
-const O=document.createElement("canvas");O.width=W;O.height=H;const OX=O.getContext("2d");
-const B=document.createElement("canvas");B.width=W/2;B.height=H/2;const BX=B.getContext("2d");
+const X=cv.getContext("2d"),W=1080,H=1920,CX=%(cx)d,CY=%(cy)d,D=%(dur).3f,TI=%(t_in).3f;
 function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 const R=rng(%(seed)d);function gs(){return (R()+R()+R()-1.5)/0.5;}
-const C="%(rgb)s",HI="%(hi)s";
-function sprite(n){const s=document.createElement("canvas");s.width=s.height=n;const g=s.getContext("2d");
- const gr=g.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);gr.addColorStop(0,"rgba("+HI+",1)");gr.addColorStop(.18,"rgba("+HI+",.9)");
- gr.addColorStop(.42,"rgba("+C+",.35)");gr.addColorStop(1,"rgba("+C+",0)");g.fillStyle=gr;g.fillRect(0,0,n,n);return s;}
-const SP=sprite(32);
-const RR=%(rr)d,RY=%(ry)d,RS=%(rs)d;
-const P=[];
-[[-RY,%(n1)d,1],[RY,%(n2)d,-1]].forEach(function(rg,ri){for(let i=0;i<rg[1];i++){
- const rim=R()<.72;const rad=rim?RR*(1+gs()*.075):RR*(.30+.66*Math.sqrt(R()));
- P.push({k:0,ri:ri,oy:rg[0],y:rg[0]+gs()*(rim?7:12),th:R()*6.2832,r:rad,s:.35+Math.pow(R(),4)*2.2,a:.22+R()*.78,
-  w:rg[2]*(.20+.10*R())*Math.pow(RR/rad,.6),tail:R()<.22});}});
-for(let i=0;i<%(ns)d;i++){const z=R()*2-1,ph=R()*6.2832,q=Math.sqrt(1-z*z);
- P.push({k:1,x:q*Math.cos(ph)*RS,y:z*RS*.92,z:q*Math.sin(ph)*RS,s:.4+R()*1.1,a:.10+R()*.30});}
-const S=[];for(let i=0;i<%(nst)d;i++){S.push({x:(R()*2-1)*2600,y:(R()*2-1)*3600,z:R(),a:.25+R()*.75,w:.5+R()*1.0,d:R()<.45});}
-const BM=[];for(let i=0;i<%(nbeam)d;i++){BM.push({a:i/%(nbeam)d*6.2832+(R()-.5)*.35,w:.05+R()*.07,l:.55+R()*.45,ph:R()*6.28});}
-function ease(x){x=Math.min(1,Math.max(0,x));return 1-Math.pow(1-x,3);}
+const GD="%(gold)s",GH="%(gold_hi)s",GK="%(gold_dk)s",WH="255,246,226",CY_="%(cyan)s",CYH="%(cyan_hi)s";
+const LB=document.createElement("canvas");LB.width=W/2;LB.height=H/2;const BX=LB.getContext("2d");
+const O=document.createElement("canvas");O.width=W;O.height=H;const OX=O.getContext("2d");
+function sprite(n,c0,c1){const s=document.createElement("canvas");s.width=s.height=n;const g=s.getContext("2d");
+ const gr=g.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);gr.addColorStop(0,"rgba("+c0+",1)");gr.addColorStop(.3,"rgba("+c1+",.7)");gr.addColorStop(1,"rgba("+c1+",0)");
+ g.fillStyle=gr;g.fillRect(0,0,n,n);return s;}
+const DW=sprite(16,WH,GD),DC=sprite(16,"240,252,255",CY_),DG=sprite(12,"250,248,240","200,194,178");
+// ① 光条：管壁上的细长条（角度、长度、宽度），一部分近端带一段横向折角
+const BR=[];for(let i=0;i<%(nbar)d;i++){BR.push({a:R()*6.2832,w:.025+R()*.06,z:R(),L:.25+R()*.7,b:.4+R()*.6,k:R()<.35?(R()<.5?1:-1):0,kw:.08+R()*.14});}
+// ② 外层大粒子环
+const P1=[];for(let i=0;i<%(n1)d;i++){const z=R()*2-1,sh=R()<.8;P1.push({th:R()*6.2832,z:z,r:sh?1+gs()*.035:.35+R()*.6,s:.4+Math.pow(R(),3)*1.6,a:.25+R()*.75,ph:R()*6.28});}
+// ③ 内层粒子球：两极密
+const P2=[];for(let i=0;i<%(n2)d;i++){const cap=R()<.58;let z=cap?(.55+.45*Math.pow(R(),.8)):(R()*1.1-.55);if(cap&&R()<.5)z=-z;
+ P2.push({th:R()*6.2832,z:z,cap:cap,r:R()<.85?1+gs()*.02:.5+R()*.45,s:.4+Math.pow(R(),3)*1.5,a:.3+R()*.7,ph:R()*6.28,c:cap&&R()<.55});}
+function el(c,x,y,w,h,a,col){if(a<=0.002)return;c.save();c.translate(x,y);c.scale(1,h/w);const g=c.createRadialGradient(0,0,0,0,0,w);
+ g.addColorStop(0,"rgba("+col+","+Math.min(1,a)+")");g.addColorStop(.45,"rgba("+col+","+Math.min(1,a*.35)+")");g.addColorStop(1,"rgba("+col+",0)");
+ c.fillStyle=g;c.fillRect(-w,-w,2*w,2*w);c.restore();}
+function sm(x){x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);}
 function draw(t){
- const kin=ease(t/1.0),hit=t>=TH?Math.exp(-(t-TH)/.45):0,pre=t<TH?Math.exp(-Math.pow((TH-t)/.18,2)):0;
- const zoom=.95+.09*(t/D),tau=.20+.02*Math.sin(t*.7),ct=Math.cos(tau),st=Math.sin(tau),DC=2600,F=2600*zoom;
+ const k0=sm(t/.35),k2=sm((t-TI)/.5);
  X.setTransform(1,0,0,1,0,0);X.clearRect(0,0,W,H);
- // ④-1 光束：半分辨率画、模糊后放大叠加
- BX.setTransform(1,0,0,1,0,0);BX.clearRect(0,0,W/2,H/2);BX.filter="blur(11px)";BX.globalCompositeOperation="lighter";
- for(const b of BM){const a=b.a+t*.045,L=1500*b.l,br=(.55+.45*Math.sin(t*1.3+b.ph))*%(beam).3f*kin;
-  const g=BX.createRadialGradient(CX/2,CY/2,90,CX/2,CY/2,L/2);g.addColorStop(0,"rgba("+C+",0)");g.addColorStop(.35,"rgba("+C+","+(.05*br)+")");g.addColorStop(.7,"rgba("+C+","+(.30*br)+")");g.addColorStop(1,"rgba("+C+","+(.55*br)+")");
-  BX.fillStyle=g;BX.beginPath();BX.moveTo(CX/2,CY/2);BX.arc(CX/2,CY/2,L/2,a-b.w,a+b.w);BX.closePath();BX.fill();}
- BX.filter="none";X.globalCompositeOperation="lighter";X.drawImage(B,0,0,W,H);
- // ④-2 星尘：朝镜头飞，画成放射状短线
- X.lineCap="round";const ZN=160,ZF=5200,V=%(speed)d;
- for(const s of S){let z=ZN+(((s.z*(ZF-ZN)-V*t)%%(ZF-ZN))+(ZF-ZN))%%(ZF-ZN);const z2=Math.min(ZF,z+V*.022);
-  const f1=900/z,f2=900/z2,x1=CX+s.x*f1,y1=CY+s.y*f1,x2=CX+s.x*f2,y2=CY+s.y*f2;
-  if(x1<-50||x1>W+50||y1<-50||y1>H+50)continue;
-  const dc=Math.hypot(x1-CX,(y1-CY)*.8),cf=Math.min(1,Math.max(0,(dc-170)/320));
-  const al=Math.min(1,1.5*s.a*Math.min(1,(ZF-z)/(ZF*.6))*cf*kin*%(stars).3f);if(al<.02)continue;
-  const lw=Math.min(2.6,s.w*Math.max(.45,f1*1.1));X.strokeStyle="rgba(255,240,222,"+(al*.75).toFixed(3)+")";X.lineWidth=lw;
-  X.beginPath();X.moveTo(x2,y2);X.lineTo(x1,y1);X.stroke();
-  if(s.d){X.globalAlpha=Math.min(1,al);const sz=lw*4.2;X.drawImage(SP,x1-sz/2,y1-sz/2,sz,sz);X.globalAlpha=1;}}
- // ①② 粒子环＋球壳 → 离屏层（做泛光用）
+ // ① 光条隧道（半分辨率画、略虚后放大）
+ BX.setTransform(1,0,0,1,0,0);BX.clearRect(0,0,W/2,H/2);BX.filter="blur(%(bblur).1fpx)";
+ const F=%(tube)d/2,c2=CX/2,y2=CY/2,roll=t*.05,V=.045;
+ function P(a,z){return [c2+Math.cos(a)*F/z,y2+Math.sin(a)*F*1.18/z];}
+ for(const b of BR){const z1=.22+(((b.z-V*t)%%1)+1)%%1*1.2,z2=z1+b.L;const a=b.a+roll,al=b.b*Math.min(1,(1.42-z1)/.3);if(al<=0)continue;
+  const A=P(a-b.w/2,z2),B_=P(a+b.w/2,z2),C=P(a+b.w/2,z1),Dd=P(a-b.w/2,z1);
+  const g=BX.createLinearGradient((A[0]+B_[0])/2,(A[1]+B_[1])/2,(C[0]+Dd[0])/2,(C[1]+Dd[1])/2);
+  g.addColorStop(0,"rgba("+GK+","+(.2*al)+")");g.addColorStop(.5,"rgba("+GD+","+(.7*al)+")");g.addColorStop(1,"rgba("+GH+","+(.95*al)+")");
+  BX.fillStyle=g;BX.beginPath();BX.moveTo(A[0],A[1]);BX.lineTo(B_[0],B_[1]);BX.lineTo(C[0],C[1]);BX.lineTo(Dd[0],Dd[1]);BX.closePath();BX.fill();
+  if(b.k){const zk=z1+.015,a0=a,a1=a+b.k*b.kw,n=6;BX.beginPath();for(let j=0;j<=n;j++){const q=P(a0+(a1-a0)*j/n,zk);j?BX.lineTo(q[0],q[1]):BX.moveTo(q[0],q[1]);}
+   for(let j=n;j>=0;j--){const q=P(a0+(a1-a0)*j/n,zk+.03);BX.lineTo(q[0],q[1]);}BX.closePath();BX.fillStyle="rgba("+GH+","+(.6*al)+")";BX.fill();}}
+ BX.filter="none";BX.globalCompositeOperation="destination-out";   // 中心留空：光条只在外圈
+ const mk=BX.createRadialGradient(c2,y2,0,c2,y2,%(hole)d/2);mk.addColorStop(0,"rgba(0,0,0,1)");mk.addColorStop(.75,"rgba(0,0,0,.9)");mk.addColorStop(1,"rgba(0,0,0,0)");
+ BX.save();BX.translate(0,y2*(1-1.18));BX.scale(1,1.18);BX.fillStyle=mk;BX.fillRect(0,0,W/2,H/2/1.18*1.4);BX.restore();BX.globalCompositeOperation="source-over";
+ X.globalAlpha=k0*.62*%(bars).3f;X.drawImage(LB,0,0,W,H);X.globalAlpha=1;
+ // ②③ 粒子 → 离屏层，叠泛光
  OX.setTransform(1,0,0,1,0,0);OX.clearRect(0,0,W,H);OX.globalCompositeOperation="lighter";
- const grow=(1+.9*(1-kin))*(1+.13*hit),rot=t*.18;
- function pj(x,y,z,oy){const ys=y*ct+z*st,zs=-y*st+z*ct,sc=F/(DC-zs);return [CX+x*sc,CY+(oy||0)*zoom+ys*sc,sc,zs];}
- OX.strokeStyle="rgba("+HI+",.55)";OX.lineCap="round";
- for(const p of P){let x,y,z,a;
-  let oy=0;
-  if(p.k===0){const th=p.th+p.w*t+(1-kin)*1.6*(p.ri?-1:1),r=p.r*grow;x=Math.cos(th)*r;z=Math.sin(th)*r;y=(p.y-p.oy)*(1+.4*(1-kin));oy=p.oy*(1+.08*hit);a=p.a;}
-  else{const c=Math.cos(rot),s_=Math.sin(rot);x=p.x*c+p.z*s_;z=-p.x*s_+p.z*c;y=p.y;x*=grow;z*=grow;y*=grow;a=p.a*(1+1.5*hit);}
-  const q=pj(x,y,z,oy),front=(q[3]/(RR*1.2)+1)/2,al=a*kin*(.28+.72*Math.min(1,Math.max(0,front)))*(1+.6*hit);
-  if(al<.015)continue;const sz=p.s*q[2]*3.4;
-  OX.globalAlpha=Math.min(1,al);OX.drawImage(SP,q[0]-sz/2,q[1]-sz/2,sz,sz);
-  if(p.k===0&&p.tail&&front>.35){const th0=p.th+p.w*(t-.12)+(1-kin)*1.6*(p.ri?-1:1),r=p.r*grow;
-   const q0=pj(Math.cos(th0)*r,y,Math.sin(th0)*r,oy);OX.globalAlpha=Math.min(1,al*.7);OX.lineWidth=Math.max(.6,p.s*q[2]*.7);
-   OX.beginPath();OX.moveTo(q0[0],q0[1]);OX.lineTo(q[0],q[1]);OX.stroke();}}
+ const tau=.12,ct=Math.cos(tau),st=Math.sin(tau);
+ function dot(spr,x,y,z,r,RX,RY,cy,s,a,rot){const q=Math.sqrt(Math.max(0,1-z*z)),th=rot,xx=Math.cos(th)*q*r,zz=Math.sin(th)*q*r,yy=-z*r;
+  const ys=yy*ct-zz*st,zs=yy*st+zz*ct,front=(zs+1)/2,al=a*(.28+.72*front);if(al<.02)return;const sz=s*(1.4+front*1.1);
+  OX.globalAlpha=Math.min(1,al);OX.drawImage(spr,CX+xx*RX-sz,cy+ys*RY-sz,sz*2,sz*2);}
+ for(const p of P1){dot(DG,0,0,p.z,p.r,%(rx1)d,%(ry1)d,%(cy1)d,p.s*1.05,Math.min(1,p.a*1.4)*k0*(.75+.25*Math.sin(t*2.7+p.ph))*%(dust1).3f,p.th+t*.10);}
+ if(k2>0){const g=.92+.08*k2;
+  for(const p of P2){dot(p.c?DC:DW,0,0,p.z,p.r*g,%(rx2)d,%(ry2)d,CY,p.s,p.a*k2*(.78+.22*Math.sin(t*3.1+p.ph)),p.th+t*.22);}
+  OX.globalAlpha=1;
+  [-1,1].forEach(function(sg,i){const gy=CY+sg*%(ry2)d*g*ct,pu=k2*(.92+.08*Math.sin(t*2+i));
+   el(OX,CX,CY+sg*%(ry2)d*g*.74,%(rx2)d*.95,%(ry2)d*.30,.16*pu,CY_);if(!i)el(OX,CX,CY,%(rx2)d*g*1.02,%(ry2)d*g*1.02,.075*k2,CY_);
+   el(OX,CX,gy,190,22,.42*pu,CY_);el(OX,CX,gy,110,6,(sg>0?.95:.6)*pu,CYH);});}
  OX.globalAlpha=1;
- [-RY,RY].forEach(function(yy){const q=pj(0,0,0,yy*(1+.08*hit)),rx=RR*grow*q[2]*1.05,ry_=RR*grow*q[2]*st*1.1;
-  OX.save();OX.translate(q[0],q[1]);OX.scale(1,ry_/rx);const g=OX.createRadialGradient(0,0,rx*.2,0,0,rx);
-  g.addColorStop(0,"rgba("+C+","+(.05*kin)+")");g.addColorStop(.75,"rgba("+C+","+(.09*kin*(1+hit))+")");g.addColorStop(1,"rgba("+C+",0)");
-  OX.fillStyle=g;OX.fillRect(-rx,-rx,2*rx,2*rx);OX.restore();});
- // ③ 光条：每层环正前方
- [-RY,RY].forEach(function(yy,i){const q=pj(0,0,RR*grow,yy*(1+.08*hit)),fl=kin*(%(flare).3f+.9*hit+.5*pre)*(.88+.12*Math.sin(t*2.4+i*1.7));
-  function streak(w,h,a,col){OX.save();OX.translate(q[0],q[1]);OX.scale(1,h/w);const g=OX.createRadialGradient(0,0,0,0,0,w);
-   g.addColorStop(0,"rgba("+col+","+Math.min(1,a)+")");g.addColorStop(.25,"rgba("+col+","+Math.min(1,a*.45)+")");g.addColorStop(1,"rgba("+col+",0)");
-   OX.fillStyle=g;OX.fillRect(-w,-w,2*w,2*w);OX.restore();}
-  streak(250,11,.95*fl,HI);streak(470,2.6,.75*fl,"255,250,236");streak(90,30,.5*fl,C);});
- // ⑤ 泛光：两层模糊＋原图
- X.globalCompositeOperation="lighter";X.filter="blur(26px)";X.globalAlpha=.55;X.drawImage(O,0,0);
- X.filter="blur(8px)";X.globalAlpha=.85;X.drawImage(O,0,0);X.filter="none";X.globalAlpha=1;X.drawImage(O,0,0);
+ X.globalCompositeOperation="lighter";X.filter="blur(12px)";X.globalAlpha=.28;X.drawImage(O,0,0);
+ X.filter="blur(3px)";X.globalAlpha=.30;X.drawImage(O,0,0);X.filter="none";X.globalAlpha=1;X.drawImage(O,0,0);
  X.globalCompositeOperation="source-over";}
 const T={t:0};draw(0);
 tl.fromTo(T,{t:0},{t:D,duration:D,ease:"none",onUpdate:function(){draw(T.t);}},0);
@@ -712,34 +695,113 @@ def _mix(rgb, to, k):
     return ",".join(str(round(c + (t - c) * k)) for c, t in zip(rgb, to))
 
 
-def porb(film, seg, cx=540, cy=880, rr=400, ry=272, hit=None, stars=1.0, beams=1.0, dense=1.0):
-    """粒子光球（画布版）。返回 (html, js)：html 放在背景层（BG_END 之前，不进缩放层），js 接在段落脚本里（要用 tl）。
-    hit：重音时间（段内秒），环往外一弹、光条一亮；stars／beams：星尘和光束强度（压在实拍上时调低）。"""
-    argb = film.st.c.get("argb", "255,196,140")
-    rgb = [int(x) for x in argb.split(",")]
-    seed = int(film.rng(seg, "porb").random() * 1e6) + 7
-    js = _PORB_JS % dict(id=f"{seg.id}-pc", cx=cx, cy=cy, dur=seg.d, hit=hit if hit is not None else seg.d * 0.45, seed=seed,
-                         rgb=argb, hi=_mix(rgb, (255, 250, 236), 0.72), rr=rr, ry=ry, rs=int(rr * 1.02),
-                         n1=int(3200 * dense), n2=int(3800 * dense), ns=int(900 * dense), nst=int(2600 * stars) if stars else 0,
-                         nbeam=11, beam=0.9 * beams, speed=1250, stars=min(1.0, stars), flare=0.8)
+def ptunnel(film, seg, t_in, cx=540, cy=972, rx2=281, ry2=350, rx1=520, ry1=600, cy1=990, bars=1.0, dust=1.0):
+    """粒子隧道场景（画布，形式照参考片的暗金粒子段）。返回 (html, js)：html 放在背景层（BG_END 之前，不进缩放层），js 接在段落脚本里（要用 tl）。
+    t_in：内层粒子球浮现的时间（段内秒，和标题同时）；cx/cy/rx2/ry2：内层球心和半宽半高；rx1/ry1/cy1：外层大粒子环；
+    bars／dust：光条和外层粒子强度（压在实拍上时调低）。坐标都是画面真实像素（缩放层外）。"""
+    rgb = [int(x) for x in film.st.c.get("argb", "233,196,106").split(",")]
+    seed = int(film.rng(seg, "ptunnel").random() * 1e6) + 7
+    js = _TUNNEL_JS % dict(id=f"{seg.id}-pc", cx=cx, cy=cy, dur=seg.d, t_in=t_in, seed=seed,
+                           gold=_mix(rgb, (186, 156, 108), 0.75), gold_hi=_mix(rgb, (236, 218, 178), 0.75), gold_dk=",".join(str(round(c * 0.35)) for c in rgb),
+                           cyan="92,176,196", cyan_hi="214,246,255", nbar=72, n1=7500, n2=5600, tube=470, hole=540, bblur=5,
+                           rx1=rx1, ry1=ry1, cy1=cy1, rx2=rx2, ry2=ry2, bars=min(1.0, bars), dust1=min(1.0, dust))
     html = f'<canvas id="{seg.id}-pc" class="ab" data-layout-ignore width="1080" height="1920" style="left:0;top:0;width:1080px;height:1920px"></canvas>'
     return html, js
 
 
-def metal_css(film, sel):
-    """金属大字（参考片的金属字）：逐字竖向金属渐变＋细亮边，父级叠几层暗边做出厚度和外发光。
-    sel 是父级选择器；字上的强调（hl）换一套更饱和的渐变，不再是平涂强调色。"""
-    rgb = [int(x) for x in film.st.c.get("argb", "233,196,106").split(",")]
-    dk = ",".join(str(round(c * 0.36)) for c in rgb)
-    hi, lt, mid, deep, low = (_mix(rgb, (255, 252, 240), 0.86), _mix(rgb, (255, 250, 236), 0.55), ",".join(map(str, rgb)),
-                              ",".join(str(round(c * 0.42)) for c in rgb), _mix(rgb, (255, 248, 230), 0.35))
-    g1 = f"linear-gradient(180deg,rgb({hi}) 0%,rgb({lt}) 30%,rgb({mid}) 47%,rgb({deep}) 52%,rgb({mid}) 62%,rgb({low}) 82%,rgb({hi}) 100%)"
-    g0 = f"linear-gradient(180deg,#FFFFFF 0%,#F4F1EA 32%,#B9B3A6 48%,#5E574B 53%,#A9A294 63%,#E9E4DA 84%,#FFFFFF 100%)"
-    return (f"{sel} .ch{{background:{g0};-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;"
-            f"-webkit-text-stroke:1px rgba(255,250,236,.28);text-shadow:none}}"
-            f"{sel} .ch.hl{{background:{g1};-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none}}"
-            f"{sel}{{filter:drop-shadow(0 1px 0 rgba({dk},1)) drop-shadow(0 2px 0 rgba({dk},.9)) drop-shadow(0 3px 0 rgba(20,12,4,.9)) "
-            f"drop-shadow(0 0 22px rgba({','.join(map(str, rgb))},.32)) drop-shadow(0 14px 26px rgba(0,0,0,.65))}}")
+def tunnel_css(film):
+    """参考片粒子场景的字：上方标签（金属金＋拉开字距的英文小字），中间一行金属金主标题（暗描边），下面一行拉开字距的英文（银白）。类名 tnl／tnt／tne。"""
+    gold = "linear-gradient(180deg,#FFFFFF 0%,#FAEFD2 28%,#DDBE80 45%,#5E4418 50%,#B48C4A 57%,#EEDDB2 80%,#FFFFFF 100%)"
+    silver = "linear-gradient(180deg,#FFFFFF 0%,#F1EEE7 45%,#B9B3A7 58%,#F7F4EE 100%)"
+    clip = "-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none"
+    return (".tnl{position:absolute;left:0;right:0;text-align:center}"
+            f".tnl h2{{margin:0;font:400 73px/1.1 HB,SM;letter-spacing:6px;background:{gold};{clip};-webkit-text-stroke:1px rgba(50,34,8,.85)}}"
+            f".tnl p{{margin:6px 0 0;font:600 21px/1.2 EN,Inter,sans-serif;letter-spacing:.2em;background:{silver};{clip}}}"
+            ".tnl,.tnt{filter:drop-shadow(0 1px 0 rgba(255,244,214,.3)) drop-shadow(0 3px 0 rgba(36,24,6,.95)) drop-shadow(0 10px 22px rgba(0,0,0,.7))}"
+            f".tnt .ch,.tnt .ch.hl{{background:{gold};{clip};-webkit-text-stroke:1.5px rgba(50,34,8,.9)}}"
+            f".tne{{font:600 37px/1.2 EN,Inter,sans-serif;letter-spacing:.22em;background:{silver};{clip};"
+            "filter:drop-shadow(0 2px 0 rgba(0,0,0,.8)) drop-shadow(0 6px 14px rgba(0,0,0,.6))}")
+
+
+def _tunnel_parts(seg, it):
+    """标题拆段：title 可以是一句话（按 t 一起出），也可以是 [{text, t}, …]（各段按说到的时间出）。返回 [(text, 段内秒)]。"""
+    if it.get("_parts"):          # 已是段内秒（结尾版式直接传进来）
+        return list(it["_parts"])
+    ti = it.get("title")
+    if isinstance(ti, list):
+        return [(p["text"], seg.at_t(p, 0.5)) for p in ti]
+    return [(ti, seg.at_t(it, 0.5))]
+
+
+def _tunnel_scene(film, seg, items):
+    """粒子隧道场景本体（tunnel 版式和粒子风格的 ending 共用）。返回 (body, script, 最后一段文字出现的时间)。
+    位置按参考片比例（720×1280 等比放大 1.5 倍）：标签 500、标题 911、英文 1052（画面真实 y），文字层换成缩放层坐标。"""
+    sid = seg.id
+    sy = lambda y: round(STAGE_OY - (STAGE_OY - y) / STAGE_K)
+    parts_all = [_tunnel_parts(seg, it) for it in items]
+    t_in = parts_all[0][0][1]
+    pc, pjs = ptunnel(film, seg, t_in=max(0.3, t_in - 0.05))
+    body = (f'<div class="ab" style="inset:0;background:radial-gradient(70% 55% at 50% 50%,#0B0906,#030202 75%)"></div>{pc}'
+            f'<div class="ab" style="inset:0;background:radial-gradient(75% 60% at 50% 50%,rgba(0,0,0,0) 55%,rgba(0,0,0,.55) 100%)"></div>{BG_END}')
+    s = pjs
+    last = t_in
+    for k, (it, parts) in enumerate(zip(items, parts_all)):
+        t0 = parts[0][1]
+        nxt = parts_all[k + 1][0][1] if k + 1 < len(items) else None
+        lab = it.get("label")
+        prev_lab = items[k - 1].get("label") if k else None
+        next_lab = items[k + 1].get("label") if nxt is not None else None
+        if lab and lab != prev_lab:
+            body += (f'<div id="{sid}-lab{k}" class="tnl" data-layout-allow-overlap style="top:{sy(500)}px;opacity:0"><h2>{rich(lab.get("zh", ""))}</h2>'
+                     f'<p>{rich(lab.get("en", ""))}</p></div>')
+            s += f'tl.fromTo("#{sid}-lab{k}",{{opacity:0}},{{opacity:1,duration:0.35,ease:"power2.out"}},{0.05 if k == 0 else t0 - 0.15:.3f});\n'
+        if lab and nxt is not None and next_lab != lab:
+            j = k
+            while j > 0 and items[j - 1].get("label") == lab:
+                j -= 1
+            s += f'tl.to("#{sid}-lab{j}",{{opacity:0,duration:0.25}},{nxt - 0.3:.3f});\n'
+        txt = "".join(plain(p[0]) for p in parts)
+        n = max(1, len(txt))
+        fs = min(142, int((900 - n * 10) / n))
+        width = n * fs + n * 10
+        spread = max(0.0, min(7.0, (960 - width) / max(1, n - 1)))
+        spans = "".join(f'<span id="{sid}-g{k}_{j}" style="display:inline-block;opacity:0">{chars(p[0].replace("|", ""), "")}</span>' for j, p in enumerate(parts))
+        body += (f'<div id="{sid}-t{k}" class="ab tnt" data-layout-allow-overlap style="left:-60px;right:-60px;top:{sy(911) - fs * 0.62:.0f}px;text-align:center;'
+                 f'font:400 {fs}px/1.2 HB,SM;letter-spacing:10px;white-space:nowrap">{spans}</div>')
+        for j, (_, tt) in enumerate(parts):
+            s += f'tl.fromTo("#{sid}-g{k}_{j}",{{opacity:0,scale:1.18,filter:"blur(14px)"}},{{opacity:1,scale:1,filter:"blur(0px)",duration:0.45,ease:"power2.out"}},{tt:.3f});\n'
+            film.sfx_at(seg, tt, "impact", 0.22 if (k == 0 and j == 0) else 1)
+            last = max(last, tt)
+        end_k = (nxt - 0.3) if nxt is not None else seg.d
+        # 标题出完后字慢慢往两边散开（参考片的字距展开）。用位移不用 letterSpacing：字距按整像素跳，慢速时会抖；散开幅度按字数收住，不出安全区
+        if spread > 0.5:
+            s += f'tl.fromTo("#{sid}-t{k} .ch",{{x:0}},{{x:(i,el,a)=>(i-(a.length-1)/2)*{spread:.2f},duration:{max(0.5, end_k - t0):.2f},ease:"none"}},{t0:.3f});\n'
+        if it.get("en"):
+            body += f'<div id="{sid}-en{k}" class="ab tne" style="left:0;right:0;top:{sy(1052)}px;text-align:center;opacity:0">{rich(it["en"])}</div>'
+            s += f'tl.fromTo("#{sid}-en{k}",{{opacity:0}},{{opacity:1,duration:0.4,ease:"power2.out"}},{parts[-1][1] + 0.15:.3f});\n'
+        if nxt is not None:   # 换下一句：标题虚化退场（参考片里一个问号换成概念名那样）
+            s += f'tl.to("#{sid}-t{k}",{{opacity:0,scale:1.06,filter:"blur(10px)",duration:0.3,ease:"power2.in"}},{nxt - 0.3:.3f});\n'
+            if it.get("en"):
+                s += f'tl.to("#{sid}-en{k}",{{opacity:0,duration:0.25}},{nxt - 0.3:.3f});\n'
+    return body, s, last
+
+
+def _tunnel_pip(film, seg):
+    shp = film.st.pip["shape"]
+    return put_pip(film, seg, pip_spec(film, seg, ("circle", 760, 160, 290, 290) if shp != "rect" else ("rect", 800, 160, 230, 290)), 0.2, 8)
+
+
+def tunnel(film, seg):
+    """粒子隧道金句（照参考片的粒子场景，任何风格都能用）：关键概念亮相——上方分类标签、中间一行金属金概念、下排英文，
+    背后金色光条隧道＋外层粒子环＋随概念浮现的内层粒子球。不必只放结尾：「分类＋概念」「一句话点题」这类内容都可以用，整片最多 2 次。
+    data: items: [{label: {zh, en}, title: "概念" 或 [{text, t}, …], en, t}]（1–2 个；第二个出现时前一个虚化退场，标签不同就一起换）。"""
+    items = seg.data.get("items") or []
+    if not items:
+        raise BuildError(f"{seg.id}：tunnel 要写 items（label／title／en／t）")
+    body, s, _ = _tunnel_scene(film, seg, items)
+    ph, ps = _tunnel_pip(film, seg)
+    seg.cap_y_set = round(STAGE_OY - (STAGE_OY - 1338) / STAGE_K)
+    film.scene(seg.id, body + ph, s + ps, tunnel_css(film))
 
 
 def quote(film, seg):
@@ -753,18 +815,13 @@ def quote(film, seg):
     css = ""
     s = ""
     argb = st.c.get("argb", "255,196,140")
-    if mode == "particles":
-        bgv = (f'<video id="{seg.id}-bgv" class="clip{grade_cls(film, seg)}" data-start="0" data-duration="{seg.d:.3f}" src="{film.a(d["video"])}" muted playsinline style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover"></video>'
-               if d.get("video") else "")
-        # 粒子光球（画布 3D 粒子，见 porb）；压在实拍上时星尘和光束调低
-        pc, pjs = porb(film, seg, cy=880, rr=340, ry=225, hit=(t2 if t2 is not None else t1) + 0.05,
-                       stars=0.55 if d.get("video") else 1.0, beams=0.5 if d.get("video") else 1.0)
-        body = (f'<div class="bgbase"></div>{bgv}'
-                f'<div class="ab" style="inset:0;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,.15) 8%,rgba(0,0,0,.72) 76%)"></div>{pc}{BG_END}')
-        s += pjs
-        y_lab, y_big = 690, 860
-        pdef = ("circle", 760, 250, 290, 290) if st.pip["shape"] != "rect" else ("rect", 810, 220, 230, 290)
-    elif mode == "banner":
+    if mode == "particles":   # 粒子金句＝tunnel 场景（照参考片）：lab 当分类标签、big 当概念，两句就在同一个场景里换
+        items = [{"label": {"zh": d.get("lab1", ""), "en": d.get("en1", "")}, "title": d["big1"], "t": d.get("t1"), "en": d.get("sub1")}]
+        if d.get("big2"):
+            items.append({"label": {"zh": d.get("lab2", ""), "en": d.get("en2", "")}, "title": d["big2"], "t": d.get("t2"), "en": d.get("sub2")})
+        seg.data = dict(d, items=items)
+        return tunnel(film, seg)
+    if mode == "banner":
         body, s = graphic_bg(film, seg)
         if d.get("video"):
             body += band(film, seg, d["video"], 230)
@@ -1173,8 +1230,29 @@ def product_row(film, seg):
 
 
 # ================================================================ 17 结尾
+def _ending_tunnel(film, seg, t1, t2, te):
+    """粒子风格的结尾（炭金、卡牌，以及瓷蓝、清单的结尾）：tunnel 场景（标签 pre 一直在 → 一行金属金 big1＋big2，各自按说到的时间收清 → 英文 en）＋最后落署名牌。"""
+    d = seg.data
+    sid = seg.id
+    sy = lambda y: round(STAGE_OY - (STAGE_OY - y) / STAGE_K)
+    it = {"label": d.get("pre"), "_parts": [(d["big1"], t1), (d["big2"], t2)], "en": d.get("en")}
+    body, s, _ = _tunnel_scene(film, seg, [it])
+    nm = d.get("name") or film.plan.get("host", {}).get("badge", ["", ""])
+    body += (f'<div id="{sid}-end" class="ab" style="left:0;right:0;top:{sy(1360)}px;text-align:center;opacity:0">'
+             f'<div class="badge" style="position:relative;left:auto;top:auto;transform:none;display:inline-block">{rich(nm[0])}<b>{rich(nm[1] if len(nm) > 1 else "")}</b></div>'
+             f'<div class="EN" style="margin-top:22px">{rich(d.get("tagline", ""))}</div></div>')
+    ph, ps = _tunnel_pip(film, seg)
+    body += ph
+    s += ps + f'tl.to("#{sid}-pipw",{{opacity:0,scale:0.8,duration:0.3}},{te - 0.05:.3f});\n'
+    s += f'tl.fromTo("#{sid}-end",{{opacity:0,y:20}},{{opacity:1,y:0,duration:0.5,ease:"power3.out"}},{te:.3f});\n'
+    seg.no_caption = d.get("no_caption", False)
+    seg.cap_y_set = sy(1338)
+    film.scene(sid, body, s, tunnel_css(film) + ".badge{height:64px;padding:0 36px;font-size:42px;line-height:64px}")
+
+
 def ending(film, seg):
-    """data: pre{zh,en}（引子，可选）, big1, t1, big2, t2, t_end（落版时间）, name[名, 后缀], tagline（英文一行）。按风格的金句做法出两行大字，最后落署名牌。"""
+    """data: pre{zh,en}（引子，可选）, big1, t1, big2, t2, t_end（落版时间）, name[名, 后缀], tagline（英文一行）, en（粒子风格主标题下的英文）。
+    粒子风格走 _ending_tunnel（照参考片的暗金粒子段）；其他风格按金句做法出两行大字，最后落署名牌。"""
     d = seg.data
     st = film.st
     t1 = seg.at("t1", 0.5)
@@ -1183,26 +1261,14 @@ def ending(film, seg):
     mode = st.quote if st.quote != "block" else "particles"
     css = ""
     if mode == "particles":
-        # 粒子光球：画布 3D 粒子（见 porb）。光球中心对准两行大字中间，重音落在第二行出现的那一刻
-        pc, pjs = porb(film, seg, cy=892, rr=340, ry=242, hit=t2 + 0.05)
-        vig = '<div class="ab" style="inset:0;background:radial-gradient(circle at 50% 47%,rgba(0,0,0,0) 30%,rgba(0,0,0,.62) 82%)"></div>'
-        s = ""
-        if seg.bg:   # 段落写了底图（可配 bg_soft）：先铺底图，再压暗角和粒子
-            bgb, bgs = graphic_bg(film, seg, pattern=False)
-            body = bgb.replace(BG_END, "") + vig + pc + BG_END
-            s = bgs
-        else:
-            body = f'<div class="bgbase"></div>{pc}{vig}{BG_END}'
-        s += pjs
-        css = metal_css(film, f"#{seg.id}-b1") + metal_css(film, f"#{seg.id}-b2")
-    else:
-        body, s = graphic_bg(film, seg, photo=seg.bg)
+        return _ending_tunnel(film, seg, t1, t2, te)
+    body, s = graphic_bg(film, seg, photo=seg.bg)
     cls1 = "TB" if mode == "brush" else "T2"
     cls2 = "TB" if mode == "brush" else "T1"
     fs1 = min(150 if mode == "brush" else 96, fit_fs(d["big1"], 960, 150 if mode == "brush" else 96))
     fs2 = min(200 if mode == "brush" else 176, fit_fs(d["big2"], 960, 200 if mode == "brush" else 176))
     if d.get("pre"):
-        body += f'<div id="{seg.id}-pre" data-layout-allow-overlap class="head" style="top:{d.get("pre_top", 380 if mode == "particles" else 640)}px"><h2 style="font-size:56px">{rich(d["pre"]["zh"])}</h2><p>{rich(d["pre"].get("en", ""))}</p></div>'
+        body += f'<div id="{seg.id}-pre" data-layout-allow-overlap class="head" style="top:{d.get("pre_top", 640)}px"><h2 style="font-size:56px">{rich(d["pre"]["zh"])}</h2><p>{rich(d["pre"].get("en", ""))}</p></div>'
         s += f'tl.fromTo("#{seg.id}-pre",{{opacity:0,y:20}},{{opacity:1,y:0,duration:0.4,ease:"power3.out"}},0.05);\ntl.to("#{seg.id}-pre",{{opacity:0,duration:0.3}},{t1 - 0.2:.3f});\n'
     rv = d.get("reveal") == "chars"
     body += (f'<div id="{seg.id}-b1" class="ab {"" if rv else cls1}" style="left:0;right:0;top:{800 - fs1:.0f}px;text-align:center;font-size:{fs1}px;line-height:1.1;letter-spacing:6px;opacity:0">{chars(d["big1"], cls1) if rv else rich(d["big1"])}</div>'
@@ -1454,5 +1520,5 @@ def cascade(film, seg):
 GRAPHIC_LAYOUTS = {
     "bigword_band": bigword_band, "band": band_scene, "bars": bars, "pip_cards": pip_cards, "grid4": grid4, "chain": chain,
     "cascade": cascade, "scene": scene, "tilt_chart": tilt_chart, "quote": quote, "chapter": chapter, "logo_wall": logo_wall, "doc": doc,
-    "compare": compare, "bignum": bignum, "ring_full": ring_full, "product_row": product_row, "ending": ending,
+    "compare": compare, "bignum": bignum, "ring_full": ring_full, "product_row": product_row, "ending": ending, "tunnel": tunnel,
 }
