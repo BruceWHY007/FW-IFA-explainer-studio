@@ -8,6 +8,8 @@
 
 *上图是离线自检用占位人形生成的画面：同一段示例内容，五套风格各一行。真实使用时每支片会按内容挑不同的版式。*
 
+> **版权与许可**：版权归作者 BruceWHY007 所有。只限非商业用途免费使用（个人学习、研究、自用等），许可证是 PolyForm Noncommercial 1.0.0，全文见 [LICENSE](LICENSE)。商业用途（包括为公司或客户制作视频）请先通过 GitHub Issues 联系作者取得授权。
+
 ## 它做什么
 
 - **统一骨架**（五套风格都一样）：
@@ -173,7 +175,7 @@ Agent 会按技能流程做：
 
 ## 第三方资源与许可
 
-- 代码：MIT（见 LICENSE）。
+- 代码：版权归作者 BruceWHY007 所有，自 2026-12-18 起采用 PolyForm Noncommercial 1.0.0（见 LICENSE），只限非商业用途；商业用途请先联系作者取得授权。
 - 字体（随技能附带，许可证文件在字体旁边）：得意黑 Smiley Sans、Inter、Oswald、站酷小薇、志莽行书，均为 SIL Open Font License 1.1。
 - 卡牌、清单的标题和字幕优先用本机装好的阿里巴巴普惠体或 MiSans：两者可以免费商用，但不能随仓库分发，请到官网下载安装；没装时退回得意黑。
 - 图标：Lucide，ISC License（`assets/icons/LUCIDE-LICENSE.txt`）。
